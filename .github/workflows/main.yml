@@ -26,12 +26,22 @@ jobs:
       # Paso 3: Construir la imagen de Docker
       - name: Build Docker Image
         run: |
-          docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/eventos-cl:latest .
-
+          docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/eventos-cl:latest ./Desarrollo_CN_B7-main
+      
       # Paso 4: Hacer push de la imagen a DockerHub
       - name: Push Docker Image
         run: |
           docker push ${{ secrets.DOCKERHUB_USERNAME }}/eventos-cl:latest
+
+      # Paso 3.1: Imagen de Docker consumer
+      - name: Build Docker Image
+        run: |
+          docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/consumerservice:latest ./consumerservice
+
+      # Paso 4.1: Push de la imagen a DockerHub consumer
+      - name: Push Docker Image
+        run: |
+          docker push ${{ secrets.DOCKERHUB_USERNAME }}/consumerservice:latest
           
      # Paso 5: Configurar credenciales de AWS para SSH, incluyendo AWS_SESSION_TOKEN
       - name: Set up AWS credentials
@@ -54,11 +64,15 @@ jobs:
         run: |
           ssh -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${{ secrets.USER_SERVER }}@${{ secrets.EC2_HOST }} << EOF
             # Autenticar en DockerHub desde EC2
-            echo ${{ secrets.DOCKERHUB_TOKEN }} | docker login -u ${{ secrets.DOCKERHUB_USERNAME }} --password-stdin
+            echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
             # Descargar la última versión de la imagen
             docker pull ${{ secrets.DOCKERHUB_USERNAME }}/eventos-cl:latest
+            # Descargar la última versión de la imagen del consumer
+            docker pull ${{ secrets.DOCKERHUB_USERNAME }}/consumerservice:latest
             # Parar y eliminar cualquier contenedor previo
             docker stop my-app || true && docker rm my-app || true
+            # Parar y eliminar cualquier contenedor previo consumer
+            docker stop consumer-app || true && docker rm consumer-app || true
             # Iniciar el contenedor
             docker run -d --name my-app -p 8002:8002 \
               -e AWS_S3_BUCKET_NAME="mibucketduocs3ec" \
@@ -67,4 +81,8 @@ jobs:
               -e AWS_SECRET_ACCESS_KEY="${{ secrets.AWS_SECRET_ACCESS_KEY }}" \
               -e AWS_SESSION_TOKEN="${{ secrets.AWS_SESSION_TOKEN }}" \
               ${{ secrets.DOCKERHUB_USERNAME }}/eventos-cl:latest
+            # Iniciar el contenedor consumer
+            docker run -d --name consumer-app -p 8003:8003 \
+              -e SPRING_RABBITMQ_HOST="eventos-rabbitmq" \
+              ${{ secrets.DOCKERHUB_USERNAME }}/consumerservice:latest
           EOF
